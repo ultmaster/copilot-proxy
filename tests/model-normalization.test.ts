@@ -18,6 +18,25 @@ describe('Anthropic model normalization', () => {
     expect(normalizeAnthropicModelName('claude-opus-4-8')).toBe('claude-opus-4.8')
   })
 
+  test.each([
+    ['claude-fable-5-2', 'claude-fable-5.2'],
+    ['claude-fable-5-1', 'claude-fable-5.1'],
+    ['claude-fable-5', 'claude-fable-5'],
+    ['claude-opus-4-7', 'claude-opus-4.7'],
+    ['claude-sonnet-4-5', 'claude-sonnet-4.5'],
+    ['claude-haiku-4-5', 'claude-haiku-4.5'],
+  ])('round-trips the Claude client ID %s through its Copilot ID %s', (clientId, copilotId) => {
+    expect(normalizeAnthropicModelName(clientId)).toBe(copilotId)
+    expect(toAnthropicClientModelName(copilotId)).toBe(clientId)
+  })
+
+  test('normalizes dated Fable IDs and the Claude Code context selector', () => {
+    expect(normalizeAnthropicModelName('claude-fable-5.2-20261201')).toBe('claude-fable-5.2')
+    expect(normalizeAnthropicModelName('claude-fable-5-2-20261201')).toBe('claude-fable-5.2')
+    expect(normalizeAnthropicModelName('claude-fable-5-2[1m]')).toBe('claude-fable-5.2')
+    expect(toClaudeCodeModelName('claude-fable-5.2', 1_000_000)).toBe('claude-fable-5-2[1m]')
+  })
+
   test('does not route speed or context beta signals to hidden Claude variants', () => {
     expect(normalizeAnthropicModelName('claude-opus-4.6')).toBe('claude-opus-4.6')
     expect(normalizeAnthropicModelName('claude-opus-4.7')).toBe('claude-opus-4.7')

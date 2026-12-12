@@ -13,12 +13,12 @@ export function normalizeAnthropicModelName(model: string): string {
     ? model.replace(/(?:\[1m\])+$/i, '')
     : model
 
-  const datedModelMatch = baseModel.match(/^(claude-(?:sonnet|opus|haiku)-\d+(?:\.\d+)?)-\d{8,}$/)
+  const datedModelMatch = baseModel.match(/^(claude-(?:sonnet|opus|haiku|fable)-\d+(?:\.\d+)?)-\d{8,}$/)
   if (datedModelMatch) {
     return datedModelMatch[1]
   }
 
-  const hyphenVersionMatch = baseModel.match(/^(claude-(?:sonnet|opus|haiku)-\d+)-(\d)(?:-\d{8,})?$/)
+  const hyphenVersionMatch = baseModel.match(/^(claude-(?:sonnet|opus|haiku|fable)-\d+)-(\d)(?:-\d{8,})?$/)
   if (hyphenVersionMatch) {
     return `${hyphenVersionMatch[1]}.${hyphenVersionMatch[2]}`
   }
@@ -28,7 +28,7 @@ export function normalizeAnthropicModelName(model: string): string {
 
 export function toAnthropicClientModelName(model: string): string {
   return model.replace(
-    /^(claude-(?:sonnet|opus|haiku)-\d+)\.(\d+)$/,
+    /^(claude-(?:sonnet|opus|haiku|fable)-\d+)\.(\d+)$/,
     '$1-$2',
   )
 }
