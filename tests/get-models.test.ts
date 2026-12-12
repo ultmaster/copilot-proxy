@@ -12,6 +12,7 @@ import { makeModel } from './model-fixtures'
 const originalFetch = globalThis.fetch
 const originalLimiter = state.concurrencyLimiter
 const originalModels = state.defaultAccount.models
+const originalModelCatalogLifecycle = state.defaultAccount.modelCatalogLifecycle
 
 describe('Copilot model inventory', () => {
   beforeEach(() => {
@@ -29,6 +30,7 @@ describe('Copilot model inventory', () => {
   afterEach(() => {
     state.concurrencyLimiter = originalLimiter
     state.defaultAccount.models = originalModels
+    state.defaultAccount.modelCatalogLifecycle = originalModelCatalogLifecycle
     globalThis.fetch = originalFetch
   })
 
