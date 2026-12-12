@@ -1200,7 +1200,11 @@ describe('messages route upstream adaptation', () => {
     expect(body.error.message).toContain('Files API')
   })
 
-  test('Claude native passthrough preserves top-level cache_control and adaptive display', async () => {
+  test.each([
+    ['omitted', 'omitted'],
+    ['summarized', 'summarized'],
+    ['updates', 'omitted'],
+  ])('native generation preserves cache_control and forwards adaptive display %s as %s', async (display, forwardedDisplay) => {
     const res = await server.request('/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1208,7 +1212,7 @@ describe('messages route upstream adaptation', () => {
         model: 'claude-opus-4.6',
         max_tokens: 64,
         cache_control: { type: 'ephemeral' },
-        thinking: { type: 'adaptive', display: 'omitted' },
+        thinking: { type: 'adaptive', display },
         messages: [{ role: 'user', content: 'Say hello.' }],
       }),
     })
@@ -1224,7 +1228,7 @@ describe('messages route upstream adaptation', () => {
       thinking?: { type?: string, display?: string }
     }
     expect(forwardedPayload.cache_control).toEqual({ type: 'ephemeral' })
-    expect(forwardedPayload.thinking).toEqual({ type: 'adaptive', display: 'omitted' })
+    expect(forwardedPayload.thinking).toEqual({ type: 'adaptive', display: forwardedDisplay })
   })
 
   test('Claude document URL requests are rejected locally outside the Claude Code surface', async () => {
@@ -1309,6 +1313,7 @@ describe('messages route upstream adaptation', () => {
         max_tokens: 64,
         thinking: {
           type: 'adaptive',
+          display: 'updates',
           budget_tokens: 4096,
           budget_tokens_max: 8192,
         },
@@ -1335,6 +1340,7 @@ describe('messages route upstream adaptation', () => {
     }
     expect(forwarded.thinking).toEqual({
       type: 'adaptive',
+      display: 'updates',
       budget_tokens: 4096,
       budget_tokens_max: 8192,
     })

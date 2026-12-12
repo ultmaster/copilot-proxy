@@ -146,6 +146,14 @@ export function normalizeAdaptiveThinkingForCopilot(
     return
   }
 
+  if (payload.thinking.display === 'updates') {
+    logLossyAnthropicCompatibility(
+      'thinking.display',
+      'Copilot generation does not support progress updates. Keeping adaptive thinking enabled without exposing a reasoning summary.',
+    )
+    payload.thinking.display = 'omitted'
+  }
+
   const thinking = payload.thinking as Record<string, unknown>
   if ('budget_tokens' in thinking) {
     throwAnthropicInvalidRequestError(

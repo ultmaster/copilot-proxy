@@ -32,7 +32,7 @@ export interface AnthropicMessagesPayload {
     }
     | {
       type: 'adaptive'
-      display?: 'summarized' | 'omitted' | null
+      display?: 'summarized' | 'omitted' | 'updates' | null
     }
     | {
       type: 'disabled'

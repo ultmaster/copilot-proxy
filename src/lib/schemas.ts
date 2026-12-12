@@ -342,7 +342,7 @@ const AnthropicThinkingConfigSchema = z.discriminatedUnion('type', [
   }).passthrough(),
   z.object({
     type: z.literal('adaptive'),
-    display: z.enum(['summarized', 'omitted']).nullable().optional(),
+    display: z.enum(['summarized', 'omitted', 'updates']).nullable().optional(),
   }).passthrough(),
   z.object({
     type: z.literal('disabled'),
