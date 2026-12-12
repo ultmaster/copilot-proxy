@@ -1,0 +1,125 @@
+name: Docker publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Image tag date (YYYYMMDD, defaults to today in Asia/Shanghai)'
+        type: string
+        required: false
+
+permissions: {}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+concurrency:
+  group: ghcr-publish
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main' && github.repository_id == '1493443420'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish linux/amd64 image
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ultmaster/copilot-proxy
+    outputs:
+      date: ${{ steps.tags.outputs.date }}
+      revision_tag: ${{ steps.tags.outputs.revision_tag }}
+      digest: ${{ steps.verify.outputs.digest }}
+    steps:
+      - name: Validate date and compute image tags
+        id: tags
+        shell: bash
+        env:
+          REQUESTED_DATE: ${{ inputs.date }}
+          TZ: Asia/Shanghai
+        run: |
+          date_tag="${REQUESTED_DATE:-$(date +%Y%m%d)}"
+          if [[ ! "$date_tag" =~ ^[0-9]{8}$ ]] || [[ "${date_tag:0:4}" == 0000 ]] ||
+            [[ "$(date --date="${date_tag:0:4}-${date_tag:4:2}-${date_tag:6:2}" +%4Y%m%d 2>/dev/null)" != "$date_tag" ]]; then
+            echo '::error::Date must be a valid calendar date in YYYYMMDD form.'
+            exit 1
+          fi
+          printf 'date=%s\nrevision_tag=%s-%s\n' "$date_tag" "$date_tag" "${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout validated revision
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4
+        with:
+          version: v0.35.0
+          driver-opts: image=moby/buildkit@sha256:0168606be2315b7c807a03b3d8aa79beefdb31c98740cebdffdfeebf31190c9f
+          cache-binary: false
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish
+        id: build
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          provenance: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.tags.outputs.date }}
+            ${{ env.IMAGE }}:${{ steps.tags.outputs.revision_tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Verify registry tags and record the digest
+        id: verify
+        shell: bash
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          DATE_TAG: ${{ steps.tags.outputs.date }}
+          REVISION_TAG: ${{ steps.tags.outputs.revision_tag }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          for tag in "$DATE_TAG" "$REVISION_TAG"; do
+            actual="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{.Manifest.Digest}}')"
+            if [[ "$actual" != "$DIGEST" ]]; then
+              echo "::error::$IMAGE:$tag resolved to $actual, expected $DIGEST."
+              exit 1
+            fi
+          done
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Image}}' |
+            jq -e --arg revision "$GITHUB_SHA" --arg source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" '
+              .["linux/amd64"]
+              | .os == "linux" and .architecture == "amd64"
+                and .config.Labels["org.opencontainers.image.revision"] == $revision
+                and .config.Labels["org.opencontainers.image.source"] == $source
+            ' > /dev/null
+          printf 'digest=%s\n' "$DIGEST" >> "$GITHUB_OUTPUT"
+          printf 'Verified %s:%s and %s:%s at %s@%s for %s (%s)\n' \
+            "$IMAGE" "$DATE_TAG" "$IMAGE" "$REVISION_TAG" "$IMAGE" "$DIGEST" "$GITHUB_REF" "$GITHUB_SHA"
+          {
+            printf '### Published linux/amd64 image\n\n'
+            printf -- '- Ref: `%s`\n- Revision: `%s`\n' "$GITHUB_REF" "$GITHUB_SHA"
+            printf -- '- Tags: `%s:%s`, `%s:%s`\n' "$IMAGE" "$DATE_TAG" "$IMAGE" "$REVISION_TAG"
+            printf -- '- Immutable image: `%s@%s`\n' "$IMAGE" "$DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"
