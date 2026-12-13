@@ -101,7 +101,7 @@ jobs:
           done
           docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Image}}' |
             jq -e --arg revision "$GITHUB_SHA" --arg source "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" '
-              .["linux/amd64"]
+              if has("linux/amd64") then .["linux/amd64"] else . end
               | .os == "linux" and .architecture == "amd64"
                 and .config.Labels["org.opencontainers.image.revision"] == $revision
                 and .config.Labels["org.opencontainers.image.source"] == $source
