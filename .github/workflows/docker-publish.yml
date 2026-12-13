@@ -5,8 +5,8 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      date:
-        description: 'Image tag date (YYYYMMDD, defaults to today in Asia/Shanghai)'
+      version:
+        description: 'Image version (YYYY.MM.patch, defaults to the next version in Asia/Shanghai)'
         type: string
         required: false
 
@@ -37,30 +37,22 @@ jobs:
     env:
       IMAGE: ghcr.io/ultmaster/copilot-proxy
     outputs:
-      date: ${{ steps.tags.outputs.date }}
+      version: ${{ steps.tags.outputs.version }}
       revision_tag: ${{ steps.tags.outputs.revision_tag }}
       digest: ${{ steps.verify.outputs.digest }}
     steps:
-      - name: Validate date and compute image tags
-        id: tags
-        shell: bash
-        env:
-          REQUESTED_DATE: ${{ inputs.date }}
-          TZ: Asia/Shanghai
-        run: |
-          date_tag="${REQUESTED_DATE:-$(date +%Y%m%d)}"
-          if [[ ! "$date_tag" =~ ^[0-9]{8}$ ]] || [[ "${date_tag:0:4}" == 0000 ]] ||
-            [[ "$(date --date="${date_tag:0:4}-${date_tag:4:2}-${date_tag:6:2}" +%4Y%m%d 2>/dev/null)" != "$date_tag" ]]; then
-            echo '::error::Date must be a valid calendar date in YYYYMMDD form.'
-            exit 1
-          fi
-          printf 'date=%s\nrevision_tag=%s-%s\n' "$date_tag" "$date_tag" "${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
-
       - name: Checkout validated revision
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Select an unused monthly image version
+        id: tags
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/select-container-version.py
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4
@@ -85,7 +77,7 @@ jobs:
           push: true
           provenance: true
           tags: |
-            ${{ env.IMAGE }}:${{ steps.tags.outputs.date }}
+            ${{ env.IMAGE }}:${{ steps.tags.outputs.version }}
             ${{ env.IMAGE }}:${{ steps.tags.outputs.revision_tag }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -96,11 +88,11 @@ jobs:
         shell: bash
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-          DATE_TAG: ${{ steps.tags.outputs.date }}
+          VERSION_TAG: ${{ steps.tags.outputs.version }}
           REVISION_TAG: ${{ steps.tags.outputs.revision_tag }}
         run: |
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          for tag in "$DATE_TAG" "$REVISION_TAG"; do
+          for tag in "$VERSION_TAG" "$REVISION_TAG"; do
             actual="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{.Manifest.Digest}}')"
             if [[ "$actual" != "$DIGEST" ]]; then
               echo "::error::$IMAGE:$tag resolved to $actual, expected $DIGEST."
@@ -116,10 +108,10 @@ jobs:
             ' > /dev/null
           printf 'digest=%s\n' "$DIGEST" >> "$GITHUB_OUTPUT"
           printf 'Verified %s:%s and %s:%s at %s@%s for %s (%s)\n' \
-            "$IMAGE" "$DATE_TAG" "$IMAGE" "$REVISION_TAG" "$IMAGE" "$DIGEST" "$GITHUB_REF" "$GITHUB_SHA"
+            "$IMAGE" "$VERSION_TAG" "$IMAGE" "$REVISION_TAG" "$IMAGE" "$DIGEST" "$GITHUB_REF" "$GITHUB_SHA"
           {
             printf '### Published linux/amd64 image\n\n'
             printf -- '- Ref: `%s`\n- Revision: `%s`\n' "$GITHUB_REF" "$GITHUB_SHA"
-            printf -- '- Tags: `%s:%s`, `%s:%s`\n' "$IMAGE" "$DATE_TAG" "$IMAGE" "$REVISION_TAG"
+            printf -- '- Tags: `%s:%s`, `%s:%s`\n' "$IMAGE" "$VERSION_TAG" "$IMAGE" "$REVISION_TAG"
             printf -- '- Immutable image: `%s@%s`\n' "$IMAGE" "$DIGEST"
           } >> "$GITHUB_STEP_SUMMARY"

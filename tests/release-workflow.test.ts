@@ -13,7 +13,7 @@ interface WorkflowStep {
 interface PublishWorkflow {
   on: {
     push: { branches: string[] }
-    workflow_dispatch: { inputs: { date: { type: string, required: boolean } } }
+    workflow_dispatch: { inputs: { version: { type: string, required: boolean } } }
   }
   permissions: Record<string, string>
   jobs: {
@@ -22,7 +22,7 @@ interface PublishWorkflow {
   }
 }
 
-test('publishes only date-tagged amd64 images after the fork main CI gate', async () => {
+test('publishes only monthly-versioned amd64 images after the fork main CI gate', async () => {
   const workflows = new URL('.github/workflows/', ROOT)
   const source = await readFile(new URL('docker-publish.yml', workflows), 'utf8')
   const workflow = Bun.YAML.parse(source) as PublishWorkflow
@@ -30,7 +30,7 @@ test('publishes only date-tagged amd64 images after the fork main CI gate', asyn
   expect((await readdir(workflows)).sort()).toEqual(['ci.yml', 'docker-publish.yml'])
   expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch'])
   expect(workflow.on.push).toEqual({ branches: ['main'] })
-  expect(workflow.on.workflow_dispatch.inputs.date).toMatchObject({ type: 'string', required: false })
+  expect(workflow.on.workflow_dispatch.inputs.version).toMatchObject({ type: 'string', required: false })
 
   const { ci, publish } = workflow.jobs
   expect(workflow.permissions).toEqual({})
@@ -40,14 +40,14 @@ test('publishes only date-tagged amd64 images after the fork main CI gate', asyn
   expect(publish.needs).toBe('ci')
   expect(publish.permissions).toEqual({ contents: 'read', packages: 'write' })
 
-  const date = publish.steps.find(step => step.id === 'tags')
+  const dollar = '$'
+  const version = publish.steps.find(step => step.id === 'tags')
   const build = publish.steps.find(step => step.id === 'build')
-  expect(date?.env?.TZ).toBe('Asia/Shanghai')
+  expect(version?.env?.REQUESTED_VERSION).toBe(`${dollar}{{ inputs.version }}`)
   expect(build?.with?.platforms).toBe('linux/amd64')
   expect(build?.with?.push).toBe(true)
-  const dollar = '$'
   expect(String(build?.with?.tags).trim().split('\n')).toEqual([
-    `${dollar}{{ env.IMAGE }}:${dollar}{{ steps.tags.outputs.date }}`,
+    `${dollar}{{ env.IMAGE }}:${dollar}{{ steps.tags.outputs.version }}`,
     `${dollar}{{ env.IMAGE }}:${dollar}{{ steps.tags.outputs.revision_tag }}`,
   ])
 })
